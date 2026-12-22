@@ -1,0 +1,24 @@
+# Build output and downloads
+app/.build/
+app/build/
+app/Vendor/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+runs/
+.DS_Store
+
+# Working material that is not part of the source
+/assets/
+/docs/
+
+# Never: keys, certificates, credentials
+*.p8
+*.p12
+*.key
+*.cer
+*.certSigningRequest
+*.keychain-db
+.env
+credentials.json

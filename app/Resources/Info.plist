@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Palantiri</string>
+    <key>CFBundleDisplayName</key>
+    <string>Palantiri</string>
+    <key>CFBundleIdentifier</key>
+    <string>ai.cannae.palantiri</string>
+    <key>CFBundleExecutable</key>
+    <string>Palantiri</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.productivity</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>SUFeedURL</key>
+    <string>https://github.com/Cannae-ai-research/palantiri/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>LcEaktBQ7N9+HKbZwSyrc/ia6acMK4RBScRipwbujeI=</string>
+    <key>SUEnableSystemProfiling</key>
+    <false/>
+    <key>NSHumanReadableCopyright</key>
+    <string>© 2026 Cannae ai</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Palantiri listens while you hold the talk keys, or while Live mode is on, so you can say what you want done.</string>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>Palantiri watches the screen so it can see where to click and type for you.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Palantiri opens and switches apps when you ask it to.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Palantiri can turn your speech into text on this Mac.</string>
+</dict>
+</plist>
