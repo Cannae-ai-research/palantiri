@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/palantiri.png" width="760" alt="Palantiri's main window: a glass orb over a starry sky, with a box to type in">
+  <img src=".github/palantiri.png" width="760" alt="Palantiri in Live: the main window with its glass orb, and the Live bar at the top of the screen answering out loud">
 </p>
 
 <h1 align="center">Palantiri</h1>
