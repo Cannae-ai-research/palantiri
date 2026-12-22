@@ -1,16 +1,23 @@
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/logo-dark.png">
+    <img src=".github/logo-light.png" width="440" alt="Palantiri">
+  </picture>
+</h1>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2E6BF0?style=for-the-badge" alt="License: MIT"></a>
+  <a href="#get-started"><img src="https://img.shields.io/badge/macOS-14%2B-000000?style=for-the-badge&logo=apple&logoColor=white" alt="macOS 14 or later"></a>
+  <a href="https://github.com/Cannae-ai-research/palantiri/releases/latest"><img src="https://img.shields.io/badge/Download-for_Mac-2E9C6A?style=for-the-badge" alt="Download for Mac"></a>
+</p>
+
+<h3 align="center">A local, open-source, model-agnostic alternative to OpenAI Skydive, by Cannae ai</h3>
+
 <p align="center">
   <img src=".github/palantiri.png" width="760" alt="Palantiri in Live: the main window with its glass orb, and the Live bar at the top of the screen answering out loud">
 </p>
 
-<h1 align="center">Palantiri</h1>
-
 <p align="center">
-  <b>You speak, it does.</b><br>
-  An open-source voice and screen agent for macOS, by Cannae ai.
-</p>
-
-<p align="center">
-  <a href="https://github.com/Cannae-ai-research/palantiri/releases/latest"><b>Download for Mac</b></a><br>
   <sub>Apple silicon (M1 or newer), macOS 14 or later. Signed and notarized by Apple.</sub>
 </p>
 
