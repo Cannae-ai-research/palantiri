@@ -11,7 +11,7 @@
   <a href="https://github.com/Cannae-ai-research/palantiri/releases/latest"><img src="https://img.shields.io/badge/Download-for_Mac-2E9C6A?style=for-the-badge" alt="Download for Mac"></a>
 </p>
 
-<h3 align="center">A local, open-source, model-agnostic alternative to OpenAI Skydive, by Cannae ai</h3>
+<h3 align="center">An open source, model agnostic alternative to OpenAI Skydive, by Cannae ai</h3>
 
 <p align="center">
   <img src=".github/palantiri.png" width="760" alt="Palantiri in Live: the main window with its glass orb, and the Live bar at the top of the screen answering out loud">
