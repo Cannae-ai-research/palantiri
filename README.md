@@ -71,6 +71,11 @@ local WebSocket:
    nothing is reported back, and in Live, typed text is read back from the field. Then the loop
    starts again, until the task is done.
 
+**Models that can't hear.** Live works with them too. Whisper Small, a small, fast
+transcription model, turns your speech into text on your Mac, and the text goes to the model
+with the latest frame. It's an optional 481 MB download; without it, Palantiri uses a cloud
+transcriber if you've connected one.
+
 ## Privacy & Staying in control
 
 - **It asks first.** By default, Palantiri checks with you before risky steps such as
