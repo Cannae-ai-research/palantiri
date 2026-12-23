@@ -73,7 +73,7 @@ local WebSocket:
 
 **Models that can't hear.** Live works with them too. Whisper Small, a small, fast
 transcription model, turns your speech into text on your Mac, and the text goes to the model
-with the latest frame. It's an optional 481 MB download; without it, Palantiri uses a cloud
+with the latest frame. It's a small optional download; without it, Palantiri uses a cloud
 transcriber if you've connected one.
 
 ## Privacy & Staying in control
