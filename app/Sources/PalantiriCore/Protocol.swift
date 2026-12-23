@@ -390,9 +390,33 @@ public struct BrainError: Decodable, Equatable, Sendable {
 public struct AXQuery: Decodable, Equatable, Sendable {
     public var queryId: String
     public var app: String?
+    /// Texts just typed: answer with whether the focused field holds them, not with a table.
+    public var typed: [String]?
     enum CodingKeys: String, CodingKey {
-        case app
+        case app, typed
         case queryId = "query_id"
+    }
+}
+
+/// What the focused text field holds after typing, read back from the app itself.
+public struct TypedCheck: Encodable, Equatable, Sendable {
+    public var holds: [Bool]
+    public var text: String          // the end of what the field holds
+    public init(holds: [Bool], text: String) { self.holds = holds; self.text = text }
+
+    /// Compares letters and digits only: apps restyle quotes, dashes, spaces and capitals as one types.
+    public init(typed: [String], value: String) {
+        func plain(_ s: String) -> String {
+            let folded = s.lowercased()
+            let words = String(folded.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+            return words.isEmpty ? folded.filter { !$0.isWhitespace } : words
+        }
+        let all = plain(value)
+        holds = typed.map { t in
+            let p = plain(t)
+            return p.isEmpty || all.contains(p) || value.lowercased().contains(p)
+        }
+        text = String(value.suffix(300))
     }
 }
 
@@ -657,15 +681,17 @@ public struct ClientEvent: Equatable, Sendable {
     public static func frameMeta(_ m: FrameMeta) -> ClientEvent { make("media.frame.meta", m) }
 
     public static func axResult(queryId: String, app: String?, elements: [AXElementRow],
-                                windows: [[Int]]? = nil, frame: [Int]?) -> ClientEvent {
+                                windows: [[Int]]? = nil, frame: [Int]?, typed: TypedCheck? = nil) -> ClientEvent {
         struct P: Encodable {
             var query_id: String
             var app: String?
             var elements: [AXElementRow]
             var windows: [[Int]]?
             var frame: [Int]?
+            var typed: TypedCheck?
         }
-        return make("ax.result", P(query_id: queryId, app: app, elements: elements, windows: windows, frame: frame))
+        return make("ax.result", P(query_id: queryId, app: app, elements: elements, windows: windows, frame: frame,
+                                   typed: typed))
     }
 
     public static func axElements(_ table: ElementTablePayload) -> ClientEvent { make("ax.elements", table) }

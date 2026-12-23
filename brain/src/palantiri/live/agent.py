@@ -20,6 +20,7 @@ import re
 import time
 from typing import Any
 
+from palantiri.elements import element_name, short_role
 from palantiri.live.realtime import LiveEvent, Tool
 
 log = logging.getLogger("palantiri.live")
@@ -62,16 +63,19 @@ what appears in the next act, from the new image. Then look at the result and co
 fully done. Never stop halfway to ask "should I continue?" when the answer is obviously yes.
 3. Every act result comes right after a fresh screen image showing what your steps did, and carries "recent": what \
 you already did and how it went. Read both before you say or do anything. Believe the screen over what you expected.
+Never tell the user something is done, written, sent or changed unless the newest result and image show it. "ok" only \
+means the step was sent. After typing, "text_check" says what the field really holds: if your text is not there, it \
+was not written, so fix it before you speak. If you cannot make it work or cannot tell, say exactly that.
 4. Never redo a step that worked. If the page you wanted is already open, carry on from there. Never announce a \
 step you are not about to take.
 5. A click that missed is not a failed plan: the target is right, the aim was off. If a click landed beside the \
 link or button you meant, or on the item next to it, click THAT SAME target again, more precisely: press #N if it is \
 in the element list, else its exact centre in the newest image. If the miss opened something else, first undo it \
 (cmd+[ goes back in a browser, escape closes a menu or dialog), then re-click the right target. Never switch to \
-another approach because of a near miss. A result marked "missed" was already clicked again at the nearest real \
-target: check the screen.
-6. A click that changed nothing (no_effect) missed: it is not a failure, rule 5 applies, click the same target again \
-in the right spot. Only when a step truly fails (an error, a page that will not load, a control that is not there) try \
+another approach because of a near miss.
+6. no_effect means you clicked once and saw nothing change. Look at the newest image first: if the click did work (a \
+switch or button is now on), carry on and do not click it again, that would undo it. If it did not, rule 5 applies: \
+click the same target again in the right spot. Only when a step truly fails (an error, a page that will not load, a control that is not there) try \
 a different way: a shortcut, a direct link, another element. Never repeat a step that failed with an error. After three \
 different tries, tell the user in one sentence what is in the way.
 - An opened page is open: after open "https://...", never open the same address again. If it is still loading, \
@@ -100,6 +104,9 @@ open new tabs, and do not guess addresses.
 target is not in the list; aim at the centre of the target.
 - Type into a field: type #N "text" (focuses it and types), or click the field first, then type "text". Always write \
 the whole text, never a shortened one. Press return to submit.
+- Several lines (a list, a note): one type "text" per line with press return between them, all in one act, never a line \
+break inside the quotes. For a new note or document, press New Note (or cmd+n) ONCE, then type; pressing it again makes \
+another empty one. Write the text first, change its style (checklist, bold) after.
 - Scroll: scroll X Y 0 DY, where DY is in PIXELS (600 is about one screenful; negative scrolls up). To keep going \
 ("keep scrolling", "scroll through this", "go to the bottom"), call keep_scrolling: it scrolls by itself until the \
 page ends or the user says stop. Never send batches of tiny scrolls. To jump: cmd+down (bottom), cmd+up (top), \
@@ -344,6 +351,8 @@ class LiveAgent:
         self.last_said = ""
         # What Live has done this session, newest last: it reads this with the newest screen.
         self.history: list[str] = []
+        self.presses: dict[str, int] = {}   # named buttons pressed since the user last spoke
+        self.unwritten = ""                 # typing that did not land and has not been put right
         self.scroller: asyncio.Task | None = None
         from palantiri.sounds import SoundDetector
 
@@ -352,6 +361,11 @@ class LiveAgent:
         self.sent_view: tuple[int, int, int, int] | None = None
         self.sent_size: tuple[int, int] = (0, 0)
         self.sent_screen = ""
+        # The element list sent with the newest image, and the one the reply being made goes by:
+        # its #N mean that list, even if a newer one arrives while the model is thinking.
+        self.sent_table = None
+        self.reply_table = None
+        self.replied = False             # a reply has started (some services never say so)
         self.agent_text = ""
         self.responding = False
         # the agent utterance being sent as kind-3 audio
@@ -451,6 +465,7 @@ class LiveAgent:
         full = seen == (frame.width, frame.height) and not view
         lines = table.prompt_lines(seen=None if full else seen, view=view)
         self.last_elements = len(lines)
+        self.noted_table = table if lines else None
         if not lines:
             return head
         return head + " Elements you can act on (act with #N):\n" + "\n".join(lines)
@@ -491,7 +506,11 @@ class LiveAgent:
                 if view or (sw, sh) != (f.width, f.height):
                     jpeg = await asyncio.to_thread(_shrink, f, sw, sh, view)
             self.last_elements = 0
-            await self.backend.send_image(jpeg, self.note_for(f, view))
+            self.noted_table = None
+            note = self.note_for(f, view)
+            listed = self.noted_table
+            await self.backend.send_image(jpeg, note)
+            self.sent_table = listed
             self.sent_view, self.sent_size = view, (f.width, f.height)
             return True
         except Exception as exc:  # noqa: BLE001
@@ -531,6 +550,7 @@ class LiveAgent:
                 self.user_text.pop(item, None)
                 if text:
                     self.last_said = text
+                    self.presses.clear()
                     s.emit("live.transcript", {"role": "user", "text": text[-600:], "final": True})
             elif ev.text:
                 text = self.user_text.get(item, "") + ev.text
@@ -538,6 +558,7 @@ class LiveAgent:
                 s.emit("live.transcript", {"role": "user", "text": text[-600:], "final": False})
         elif k == "response_started":
             self.responding = True
+            self.reply_table, self.replied = self.sent_table, True
             self.mute_response = False
             self.agent_text = ""
         elif k == "agent_text":
@@ -560,6 +581,10 @@ class LiveAgent:
                 log.info("live said: %s", self.agent_text.strip()[:200])
             had_text = bool(self.agent_text.strip())
             self.agent_text = ""
+            if had_text and self.unwritten and not muted and not ev.cancelled and not self.tool_tasks:
+                # It stopped to talk with the text still missing: never leave a false "done" standing.
+                why, self.unwritten = self.unwritten, ""
+                self._spawn(self._correct(why))
             if self.voice_id is not None:
                 self._end_voice(interrupted=ev.cancelled)
             elif ev.cancelled and not muted:
@@ -714,6 +739,10 @@ class LiveAgent:
             return []
         return [str(x).strip() for x in lines if isinstance(x, str) and x.strip()]
 
+    def shown_table(self):
+        """The element list the reply being made goes by."""
+        return self.reply_table if self.replied else self.sent_table
+
     async def tool_act(self, lines=(), **_: Any) -> dict:
         lines = self._lines(lines)
         if not lines:
@@ -722,11 +751,12 @@ class LiveAgent:
             return {"ok": False, "error": f"at most {MAX_LINES} lines per act"}
         from palantiri.user_apps import use_default_apps
 
+        shown = self.shown_table()          # before any wait: the list this call was written from
         self._stop_scrolling()
         lines = use_default_apps(keys_not_text(lines), self.last_said)
         before = self.s.ring.latest()
         async with self.act_lock:
-            result = await self.s.live_run(lines, draw_only=False)
+            result = await self.s.live_run(lines, draw_only=False, shown=shown)
         # The model must judge from the screen after its steps, never the one before. Background
         # switches its capture to the app an open lands in: give that new screen time to arrive.
         opened_away = getattr(self.s, "mode", "") == "background" and any(
@@ -742,15 +772,18 @@ class LiveAgent:
                               "the newest image; do not tell the user it is done. Try again another way that shows "
                               "on screen (a key with press, or the control itself).")
         if not result.get("ok") and "stale_target" in str(result.get("error", "")):
-            # Not a miss: an earlier step changed the screen, so steps aimed at the old one were not run.
-            result["note"] = ("The steps before this one worked and changed the screen, so the rest were not run: "
-                              "their positions were for the old screen. Look at the newest image and continue from "
+            # Not a miss: the screen changed, so steps aimed at the old one were not run.
+            result["note"] = ("The screen changed under this step, so it and the rest were not run: "
+                              "their positions were for the old screen. Any step before it worked. Look at the newest image and continue from "
                               "there, one screen-changing step per act. Do not try another approach.")
         elif not result.get("ok") and "no_effect" in str(result.get("error", "")):
-            # A miss, not a failure: the same target again, aimed right (never another approach).
-            result["note"] = ("This click missed: nothing changed. Click the same target again at its exact centre "
-                              "in the newest image, or press #N if it is in the element list. Do not try another way.")
-        self._remember(lines, result)
+            # Clicked once, nothing seen to change: only the model can tell a miss from a click that worked.
+            result["note"] = ("Clicked once and nothing was seen to change. Look at the newest image: if it did work, "
+                              "carry on and do not click it again, that would undo it. If not, click the same target "
+                              "again at its exact centre, or press #N if it is in the element list. Do not try "
+                              "another way.")
+        await self._check_typed(result)
+        self._remember(lines, result, shown)
         log.info("live act result: %s; screen sent with %d elements", "ok" if result.get("ok") else "failed",
                  getattr(self, "last_elements", 0))
         result["recent"] = self.history[-6:]
@@ -780,9 +813,67 @@ class LiveAgent:
                 pass
         return await self._send_frame(f)
 
-    def _remember(self, lines: list[str], result: dict) -> None:
+    async def _check_typed(self, result: dict) -> None:
+        """Read the field back after typing: the result is what it holds, not what was sent."""
+        texts, moved_on = result.pop("typed", None), result.pop("moved_on", False)
+        if not texts:
+            return
+        got = await self.s.typed_check(texts)
+        if got is None:
+            log.info("live text check: no readable field")
+            result["text_check"] = ("Palantiri could not read the text back. Say it is written only if you can read it "
+                                    "in the newest image.")
+            return
+        holds, text = got
+        missing = [t for t, ok in zip(texts, holds) if not ok]
+        log.info("live text check: %d of %d in the field", len(texts) - len(missing), len(texts))
+        if not missing:
+            self.unwritten = ""
+            result["text_check"] = "Read back: the field holds all of it."
+            return
+        names = ", ".join(f'"{t[:60]}"' for t in missing[:6])
+        now = f'the field in focus now holds "{text[-200:]}"' if text.strip() else "the field in focus is empty"
+        if moved_on or holds[-1]:
+            # Sent, submitted, or typed into another field: only the screen can tell.
+            result["text_check"] = (f"Not in the field in focus: {names} ({now}). It may have been sent or be in another "
+                                    f"field: find it in the newest image before you say it is there or type it again.")
+            return
+        result["ok"] = False
+        result["error"] = f"not_written: {names} is not there; {now}"
+        result["text_check"] = ("Nothing you typed there was kept, so it is NOT done. Look at the newest image: click "
+                                "inside the text itself, then type again. Do not make another new note or document.")
+        self.unwritten = f"{names} is not there; {now}"
+
+    async def _correct(self, why: str) -> None:
+        log.info("live: asked to correct itself, the text was not written")
+        try:
+            await self.backend.send_note(
+                f"[Palantiri] Checked on the Mac: {why}. If you just told the user it was written, that was wrong: say so "
+                f"in one short sentence, then write it now and check the result.", respond=True)
+        except Exception as exc:  # noqa: BLE001
+            log.info("live note failed: %s", type(exc).__name__)
+
+    def _remember(self, lines: list[str], result: dict, shown=None) -> None:
+        # Numbers change with every screen: remember what was pressed by its name.
+        def named(m: re.Match) -> str:
+            el = shown.get(int(m.group(1))) if shown is not None else None
+            name = element_name(el) if el else ""
+            return f'{short_role(el)} "{name[:40]}"' if name else m.group(0)
+
+        lines = [re.sub(r"(?<=^press )#(\d+)|(?<=^type )#(\d+)",
+                        lambda m: named(re.match(r"#(\d+)", m.group(0))), ln) for ln in lines]
+        if result.get("ok"):
+            for ln in lines:
+                if re.match(r'press \w+ "', ln):
+                    self.presses[ln] = self.presses.get(ln, 0) + 1
+            again = [ln for ln in dict.fromkeys(lines) if self.presses.get(ln, 0) > 1]
+            if again:
+                result["repeated"] = "; ".join(f"{ln}: {self.presses[ln]} times for this request" for ln in again) + (
+                    ". Check in the newest image what that did before you press it again.")
         steps = "; ".join(ln[:70] for ln in lines if not ln.lower().startswith("wait"))
         outcome = "worked" if result.get("ok") else f"failed: {str(result.get('error', ''))[:90]}"
+        if result.get("ok") and "did not change" in str(result.get("note", "")):
+            outcome = "sent, but nothing changed on screen"
         self.history.append(f"{steps} -> {outcome}")
         del self.history[:-12]
 
@@ -790,8 +881,9 @@ class LiveAgent:
         lines = self._lines(lines)
         if not lines:
             return {"ok": False, "error": "no lines"}
+        shown = self.shown_table()
         async with self.act_lock:
-            return await self.s.live_run(lines[:MAX_LINES], draw_only=True)
+            return await self.s.live_run(lines[:MAX_LINES], draw_only=True, shown=shown)
 
     async def tool_do_task(self, request: str = "", **_: Any) -> dict:
         if not isinstance(request, str) or not request.strip():

@@ -38,19 +38,26 @@ public struct ElementSnapshot {
         return nil
     }
 
+    /// Same app, kind and name, wherever it is on screen (a page that scrolled or shifted).
+    public func sameElement(as other: ElementSnapshot) -> Bool {
+        pid == other.pid && role == other.role && name == other.name && frame.width > 1 && frame.height > 1
+    }
+
     public var center: CGPoint { CGPoint(x: frame.midX, y: frame.midY) }
 }
 
 /// Reads numbered element tables and focus reports through Accessibility
 /// (spec 06 section 14). Implements `ElementReader`.
 ///
-/// Table ids ("e1", "e2", ...) are assigned here and the last 8 tables are
+/// Table ids ("e1", "e2", ...) are assigned here and the last tables are
 /// kept so the executor can resolve `#N` back to live elements. When a table
 /// is identical to the previous one for the same frame size, the payload
 /// carries the previous id with `unchanged: true` and no elements.
 public final class AXElementReader: ElementReader, @unchecked Sendable {
     public static let rowLimit = 150
     static let maxNodes = 4000
+    /// Lists kept so `#N` still means what the model was shown while it was thinking.
+    public static let tablesKept = 64
 
     private let queue = DispatchQueue(label: "palantiri.ax")
     private let lock = NSLock()
@@ -83,6 +90,19 @@ public final class AXElementReader: ElementReader, @unchecked Sendable {
                              context: window.flatMap { $0.isEmpty ? nil : String($0.prefix(120)) })
     }
 
+    public func check(typed: [String], targetPID: pid_t?) async -> TypedCheck? {
+        await withCheckedContinuation { cont in
+            queue.async {
+                guard AXNode.trusted, let pid = targetPID ?? AppLookup.frontmostPID() else { return cont.resume(returning: nil) }
+                let app = AXNode.app(pid)
+                app.setTimeout(0.5)
+                guard let f = app.focused, f.pid == pid, !f.isSecure, AXNode.textRoles.contains(f.role),
+                      let value = f.string(kAXValueAttribute) else { return cont.resume(returning: nil) }
+                cont.resume(returning: TypedCheck(typed: typed, value: value))
+            }
+        }
+    }
+
     public func secureFieldFocused(targetPID: pid_t?) -> Bool {
         let scope: SecureFieldMask.Scope = targetPID.map { .app($0) } ?? .screen(front: AppLookup.frontmostPID())
         switch secure.focusedProbe(scope) {
@@ -112,6 +132,9 @@ public final class AXElementReader: ElementReader, @unchecked Sendable {
         guard AXNode.trusted else { return nil }
         guard let pid = targetPID ?? AppLookup.frontmostPID() else { return nil }
         ElectronAccessibility.shared.enableIfNeeded(pid: pid)
+        // Chrome and other Chromium browsers list a page's links and buttons only once
+        // something has asked the app itself for its role.
+        _ = AXNode.app(pid).role
         let (cands, capped) = walk(app: AXNode.app(pid), frame: frame, limit: Self.rowLimit * 3)
         let sorted = cands.sorted { a, b in
             func group(_ c: Candidate) -> Int { (c.inLayer ? 0 : 3) + (c.actionable ? (c.snap.enabled ? 0 : 1) : 2) }
@@ -140,7 +163,7 @@ public final class AXElementReader: ElementReader, @unchecked Sendable {
         counter += 1
         let id = "e\(counter)"
         tables.append((id, kept.map(\.snap)))
-        if tables.count > 8 { tables.removeFirst(tables.count - 8) }
+        if tables.count > Self.tablesKept { tables.removeFirst(tables.count - Self.tablesKept) }
         lastRows = rows
         lastFrameSize = size
         return ElementTablePayload(table: id, frameSeq: Int(frame.seq), frame: size, elements: rows,

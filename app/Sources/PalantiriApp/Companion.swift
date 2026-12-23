@@ -150,7 +150,15 @@ final class CompanionModel: ObservableObject {
 
     func clearBubble() { bubble = nil; bump() }
 
-    func fly(to target: CGPoint, preview: Bool = false, then: (() -> Void)? = nil) {
+    /// Seconds until the cursor lands on its target (0: hidden, or already there), so the
+    /// action can happen as it arrives.
+    var landsIn: Double {
+        guard visible, let f = flight else { return 0 }
+        return max(0, f.start + f.duration - CACurrentMediaTime())
+    }
+
+    /// `quick`: on the way to a real action, which waits for the landing.
+    func fly(to target: CGPoint, preview: Bool = false, quick: Bool = false, then: (() -> Void)? = nil) {
         flushLanding()
         lastActive = CACurrentMediaTime()
         if presence < 0.05 {
@@ -178,7 +186,8 @@ final class CompanionModel: ObservableObject {
         if n.dy > 0 { n = CGVector(dx: -n.dx, dy: -n.dy) }
         let lift = min(0.22 * d, 110)
         let control = CGPoint(x: mid.x + n.dx * lift, y: mid.y + n.dy * lift)
-        let duration = min(max(d / 900, 0.55), 1.2) / max(speedFactor, 0.1)
+        let base = !quick ? min(max(d / 900, 0.55), 1.2) : d < 4 ? 0.02 : min(max(d / 4500, 0.18), 0.28)
+        let duration = base / max(speedFactor, 0.1)
         flight = Flight(from: tip, control: control, to: target, start: CACurrentMediaTime(),
                         duration: duration, preview: preview, then: then)
         velocity = .zero
@@ -192,7 +201,7 @@ final class CompanionModel: ObservableObject {
         DispatchQueue.main.async(execute: pending)
     }
 
-    func preview(to target: CGPoint) { fly(to: target, preview: true) }
+    func preview(to target: CGPoint) { fly(to: target, preview: true, quick: true) }
 
     func cancelPreview() {
         guard previewing || state == .waiting else { return }

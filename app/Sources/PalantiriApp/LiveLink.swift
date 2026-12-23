@@ -124,6 +124,7 @@ final class LiveLink: BrainLink {
         capture.onHold = { [weak s] reason, since in DispatchQueue.main.async { s?.reportFramesHeld(reason, since: since) } }
         capture.onError = { [weak s] message in DispatchQueue.main.async { s?.reportCaptureError(message) } }
         s.onEvent = { [weak self] event in self?.handle(event) }
+        s.cursorLandsIn = { [weak self] in self?.companion?.landsIn ?? 0 }
         s.onConfirm = { [weak self] prompt, reply in self?.confirm(prompt, reply: reply) }
         let autoStart = config.autoStartBrain
         s.prepareReconnect = { [weak self] current, done in
@@ -223,7 +224,7 @@ final class LiveLink: BrainLink {
             onEvent?(.commandDone(cmdId: cmd.cmdId, line: cmd.line, ok: result.ok, via: result.observed?.via, error: result.error))
         case let .fly(x, y):
             // Background works out of sight: no cursor flying over the user's screen.
-            if config?.mode != .background { companion?.fly(to: CGPoint(x: x, y: y)) }
+            if config?.mode != .background { companion?.fly(to: CGPoint(x: x, y: y), quick: true) }
         case let .preview(x, y):
             if config?.mode != .background { companion?.preview(to: CGPoint(x: x, y: y)) }
         case .cancelPreview:

@@ -29,6 +29,9 @@ public protocol ElementReader: AnyObject {
     func table(for frame: CapturedFrame, targetPID: pid_t?) async -> ElementTablePayload?
     /// The focused element of the target (or frontmost) app; never its value.
     func focus(targetPID: pid_t?) -> AXFocusReport?
+    /// Which of `typed` the focused text field really holds now, and how its text ends;
+    /// nil when no readable text field has focus (a password field never is).
+    func check(typed: [String], targetPID: pid_t?) async -> TypedCheck?
     /// Whether a secure (password) field is focused and visible; frames are held while true.
     func secureFieldFocused(targetPID: pid_t?) -> Bool
 }

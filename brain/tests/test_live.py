@@ -316,7 +316,7 @@ async def test_live_turn_with_act_on_azure(rig):
     result = json.loads(out["item"]["output"])
     assert result["ok"] is True and result["done"] == ['open "Notes" (ok)']
     # It saw the screen after its step before the result, and keeps a record of what it did.
-    assert result["recent"] == ['open "Notes" -> worked'] and "newest screen image" in result["screen"]
+    assert result["recent"] == ['open "Notes" -> sent, but nothing changed on screen'] and "newest screen image" in result["screen"]
     idx = fake.got.index(out)
     assert any(m["type"] == "conversation.item.create" and m["item"].get("content")
                and m["item"]["content"][-1]["type"] == "input_image" for m in fake.got[idx - 3:idx])
@@ -657,7 +657,7 @@ async def test_keep_scrolling_runs_until_the_page_stops_moving():
         displays = {}
         ring = types.SimpleNamespace(latest=lambda: frames[min(len(ran), len(frames) - 1)])
 
-        async def live_run(self, lines, draw_only, frame_pixels=False, quiet=False):
+        async def live_run(self, lines, draw_only, frame_pixels=False, quiet=False, shown=None):
             ran.append((lines[0], frame_pixels))
             return {"ok": True}
 
@@ -695,7 +695,7 @@ async def test_keep_scrolling_tells_the_model_when_it_cannot_scroll():
         displays = {}
         ring = types.SimpleNamespace(latest=lambda: Frame())
 
-        async def live_run(self, lines, draw_only, frame_pixels=False, quiet=False):
+        async def live_run(self, lines, draw_only, frame_pixels=False, quiet=False, shown=None):
             return {"ok": False, "error": "stale_target"}
 
     class B:

@@ -56,20 +56,24 @@ _SNAP_ROLES = {"link", "button", "checkbox", "radiobutton", "menuitem", "menubut
                "cell", "row", "slider", "switch"}
 
 
-def snap_click(x: int, y: int, table, reach: int = 30) -> tuple[int, int] | None:
+#: live_run: the caller showed the model no particular element list.
+_NEWEST = object()
+
+
+def snap_click(x: int, y: int, table, reach: int = 4) -> tuple[int, int] | None:
     """A click on or just beside a clickable element lands on its centre.
 
     The element the point is inside wins (the smallest, so a button beats the
-    row it sits in); else the nearest one within `reach` frame pixels. Big
-    areas (page bodies, lists) never pull a click.
+    row it sits in); else the nearest one within `reach` frame pixels: only a
+    click that is almost on it, since what is next to it may be what was meant.
+    Big areas (page bodies, lists) never pull a click, and one on a slider
+    stays where it is: the place on it is the point.
     """
     if table is None or not getattr(table, "elements", None):
         return None
     from palantiri.elements import centre
 
-    # Models aim within a few percent of the screen: on a Retina screen 30 pixels is only 15
-    # points, so near misses on small buttons never snapped. Reach grows with the screen.
-    reach = max(reach, round(0.02 * max(table.width, table.height)))
+    reach = max(reach, round(0.005 * max(table.width, table.height)))      # about 6 points
     limit = 0.12 * max(1, table.width * table.height)
     inside, near = [], []
     for el in table.elements:
@@ -85,38 +89,10 @@ def snap_click(x: int, y: int, table, reach: int = 30) -> tuple[int, int] | None
             inside.append((ew * eh, el))
         elif max(dx, dy) <= reach:
             near.append((dx * dx + dy * dy, el))
+    if inside and str(min(inside, key=lambda t: t[0])[1].get("role", "")).lower().endswith("slider"):
+        return None
     pick = min(inside, key=lambda t: t[0])[1] if inside else (min(near, key=lambda t: t[0])[1] if near else None)
     return centre(pick) if pick is not None else None
-
-
-def retry_target(x: int, y: int, table, reach: int = 110) -> tuple[int, int] | None:
-    """Where to click again after a click at x, y changed nothing: the centre of
-    the nearest clickable element (other than one centred right there)."""
-    if table is None or not getattr(table, "elements", None):
-        return None
-    from palantiri.elements import centre
-
-    limit = 0.12 * max(1, table.width * table.height)
-    best = None
-    for el in table.elements:
-        role = str(el.get("role", "")).lower().removeprefix("ax")
-        if role not in _SNAP_ROLES or el.get("enabled") is False:
-            continue
-        ex, ey, ew, eh = int(el["x"]), int(el["y"]), int(el["w"]), int(el["h"])
-        if ew <= 0 or eh <= 0 or ew * eh > limit:
-            continue
-        c = centre(el)
-        if abs(c[0] - x) <= 2 and abs(c[1] - y) <= 2:
-            continue                                   # that is the spot that just missed
-        dx = max(ex - x, 0, x - (ex + ew - 1))
-        dy = max(ey - y, 0, y - (ey + eh - 1))
-        d = dx * dx + dy * dy
-        if max(dx, dy) <= reach and (best is None or d < best[0]):
-            best = (d, c)
-    return best[1] if best else None
-
-
-_NO_EFFECT = re.compile(r"^(click|double) (-?\d+) (-?\d+)\b.*\(error: no_effect")
 
 
 def _verbs(lines: list[str]) -> list[str]:
@@ -827,6 +803,7 @@ class Session:
             "elements": [e for e in data["elements"] if isinstance(e, dict)],
             "windows": [w for w in windows if isinstance(w, list)] if isinstance(windows, list) else None,
             "frame": data.get("frame"),
+            "typed": data.get("typed"),
         }
         if result["windows"] is not None:
             self.ax_windows = result["windows"]
@@ -837,6 +814,20 @@ class Session:
             return None
         qid = "ax_" + uuid.uuid4().hex
         return await self.request(qid, "ax.query", {"query_id": qid, "app": self.target_app}, AX_TIMEOUT_S)
+
+    async def typed_check(self, texts: list[str]) -> tuple[list[bool], str] | None:
+        """Which of the texts the focused field really holds, and how its text ends; None when
+        it cannot be read."""
+        if "ax.query" not in self.capabilities:
+            return None
+        qid = "ax_" + uuid.uuid4().hex
+        res = await self.request(qid, "ax.query", {"query_id": qid, "app": self.target_app, "typed": texts},
+                                 AX_TIMEOUT_S)
+        got = res.get("typed") if isinstance(res, dict) else None
+        holds = got.get("holds") if isinstance(got, dict) else None
+        if not isinstance(holds, list) or len(holds) != len(texts) or not all(isinstance(h, bool) for h in holds):
+            return None
+        return holds, _clean_focus_text(got.get("text"), 300) or ""
 
     async def _on_memory(self, data: dict) -> None:
         text = data.get("text")
@@ -1196,8 +1187,13 @@ class Session:
         return f"screen {n} of {len(ds)} ({kind})"
 
     async def live_run(self, lines: list[str], *, draw_only: bool, frame_pixels: bool = False,
-                       quiet: bool = False) -> dict:
-        """Run the Live model's `act` (or `draw`) lines through the safety-gated direct batch."""
+                       quiet: bool = False, shown=_NEWEST) -> dict:
+        """Run the Live model's `act` (or `draw`) lines through the safety-gated direct batch.
+
+        `shown` is the element list the model was looking at: its #N mean that list, never a
+        newer one whose numbers moved on (None: it was shown no list). Coordinates and the
+        safety checks go by the newest list, what is really there.
+        """
         from palantiri.command import DRAW_VERBS, Rejected
         from palantiri.grammar import parse_line
 
@@ -1207,10 +1203,15 @@ class Session:
         if frame is None:
             return {"ok": False, "error": "no screen yet: Palantiri needs Screen Recording to act"}
         table = self.tables.for_frame(frame.width, frame.height)
+        listed = table if shown is _NEWEST else shown
+        if listed is not None and (listed.width, listed.height) != (frame.width, frame.height):
+            listed = None                    # another screen size: those numbers mean nothing here
         can_draw = "draw" in self.capabilities
         # Gemini Live thinks in a 0-1000 grid; OpenAI Realtime in pixels of the image it saw.
         space = getattr(getattr(self.live_agent, "backend", None), "coordinate_space", "pixels")
         canonical: list[str] = []
+        typed: list[str] = []
+        moved_on = False                     # a key or click came after the last text (it may have sent it)
         for i, line in enumerate(lines, 1):
             if "\n" in line or "\r" in line:
                 return {"ok": False, "error": f"line {i}: one command per item"}
@@ -1222,13 +1223,18 @@ class Session:
                     else self.live_view(frame)) if space == "pixels" and not frame_pixels else None
             vw, vh = (view[2], view[3]) if view else (frame.width, frame.height)
             seen = seen_size(vw, vh) if space == "pixels" and not frame_pixels else None
-            cmd = parse_line(line, frame.width, frame.height, space="pixels" if frame_pixels else space, table=table, platform=self.platform,
+            cmd = parse_line(line, frame.width, frame.height, space="pixels" if frame_pixels else space, table=listed, platform=self.platform,
                              can_draw=can_draw, seen=seen, view=view)
             if not isinstance(cmd, Command):
                 why = cmd.reason if isinstance(cmd, Rejected) else "not a command"
                 return {"ok": False, "error": f"line {i} {line[:80]!r}: {why}"}
             if draw_only and cmd.verb not in DRAW_VERBS:
                 return {"ok": False, "error": f"line {i}: draw takes drawing lines only; use act to act"}
+            if cmd.verb in ("type", "el_type") and (cmd.text or "").strip():
+                typed.append(cmd.text)
+                moved_on = False
+            elif cmd.mutating:
+                moved_on = True
             raw = cmd.raw
             if cmd.verb in ("click", "double") and cmd.x is not None and cmd.y is not None and not draw_only:
                 snapped = snap_click(cmd.x, cmd.y, table)
@@ -1245,6 +1251,8 @@ class Session:
             await self.full_stop(notify=False)       # the user's newest request wins
             replaced = True
         brain = self._build_brain(_NoModel(), self.mode, None, planned=False, tables=True)
+        brain.shown_table = listed
+        self.gate.offline_first = True       # judged on this Mac whenever that is enough
         self.brain = brain
         job = asyncio.ensure_future(self._live_job(brain, lines, "Draw" if draw_only else "Live"))
         self.job = job
@@ -1255,8 +1263,6 @@ class Session:
             if me is not None and me.cancelling():
                 raise
             return {"ok": False, "error": "stopped"}
-        if not draw_only and not (result.status == "done" and result.all_ok):
-            result = await self._retry_missed_click(lines, result, table, draw_only)
         out: dict[str, Any] = {"ok": result.status == "done" and result.all_ok, "done": list(result.confirmed)}
         if out["ok"] and not draw_only and result.confirmed and all(c.endswith("simulated)") for c in result.confirmed):
             # Nothing really happened: never let the model tell the user it did.
@@ -1270,32 +1276,11 @@ class Session:
             why = re.sub(r'"[^"]*"', '"…"', str(out.get("error") or result.summary))[:160]
             log.info("live %s: %s -> %s", "draw" if draw_only else "act",
                      " | ".join(_verbs(lines)), "ok" if out["ok"] else f"failed ({result.status}): {why}")
+        if typed and out["ok"]:
+            out["typed"], out["moved_on"] = typed, moved_on
         if replaced:
             out["note"] = "stopped the job that was running first"
         return out
-
-    async def _retry_missed_click(self, lines: list[str], result: RunResult, table, draw_only: bool) -> RunResult:
-        """A click that changed nothing is made again at the right spot, the nearest
-        real target, and the steps after it go on; the record shows both tries."""
-        for i, entry in enumerate(result.confirmed):
-            m = _NO_EFFECT.match(entry)
-            if not m:
-                continue
-            alt = retry_target(int(m.group(2)), int(m.group(3)), table)
-            if alt is None or i >= len(lines):
-                return result
-            retry = [f"{m.group(1)} {alt[0]} {alt[1]}", *lines[i + 1:]]
-            log.info("live: click changed nothing; clicking the nearest target instead")
-            brain = self._build_brain(_NoModel(), self.mode, None, planned=False, tables=True)
-            self.brain = brain
-            job = asyncio.ensure_future(self._live_job(brain, retry, "Live"))
-            self.job = job
-            again: RunResult = await job
-            again.confirmed = [*result.confirmed[:i],
-                               f"{entry.split(' (error')[0]} (missed: nothing changed; clicked the nearest target)",
-                               *again.confirmed]
-            return again
-        return result
 
     async def _live_job(self, brain: Brain, lines: list[str], title: str) -> RunResult:
         try:

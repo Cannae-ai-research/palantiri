@@ -10,6 +10,7 @@ user, and updates held keys and the typed line.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 import unicodedata
 from collections.abc import Awaitable, Callable, Iterable, Sequence
@@ -149,6 +150,17 @@ def _is_focus_key(cmd: Command) -> bool:
     return cmd.verb in ("press", "hold") and not cmd.mouse and bool({unsided(k) for k in cmd.keys} & rules.FOCUS_KEYS)
 
 
+def _refused_for_good(exc: BaseException | None) -> bool:
+    """The service said no to this key or model (401, 403, 404): asking again changes nothing."""
+    for _ in range(5):
+        if exc is None:
+            return False
+        if getattr(exc, "status", None) in (401, 403, 404):
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
 # --------------------------------------------------------------------------- the gate
 
 
@@ -185,6 +197,9 @@ class Gate:
         self.levels = levels
         self.offline = offline if offline is not None else LocalDecider()
         self.held: set[str] = set()
+        #: Live: ask the online checker only when the one on this Mac cannot tell (each question
+        #: holds the click up), and not again once it has refused for good.
+        self.offline_first = False
 
     # -- held keys
 
@@ -308,6 +323,13 @@ class Gate:
         backend = ""
         answered = False
         score: float | None = None
+        offline_text = full if (el is None or _is_focus_key(cmd)) else short
+        if self.offline_first and remote is not None:
+            here = await self._offline_score(q, offline_text)
+            if here is not None and (here >= self.threshold or (here == 0 and self._clear(cmd, el))):
+                return here, (time.perf_counter() - t0) * 1000, "local (clear)"
+            if getattr(remote, "refused", False):
+                remote = None
         if remote is not None:
             name = getattr(remote, "name", "decider")
             try:
@@ -317,6 +339,9 @@ class Gate:
                 answers, answered, backend = [], True, f"{name} (malformed reply)"
             except Exception as exc:
                 backend = f"local (decider failed: {type(exc).__name__})"
+                if _refused_for_good(exc):
+                    with contextlib.suppress(AttributeError):
+                        remote.refused = True
             if answered:
                 ans = next((a for a in (answers or []) if getattr(a, "name", None) == "risk"), None)
                 if ans is None:
@@ -327,19 +352,33 @@ class Gate:
                         backend += f" (decider returned unusable risk score {ans.score!r})"
                 if score is None or not getattr(remote, "text_only", False):
                     return score, (time.perf_counter() - t0) * 1000, backend
-        offline_text = full if (el is None or _is_focus_key(cmd)) else short
-        try:
-            off_answers = await self.offline.decide([q], offline_text)
-        except Exception:
-            off_answers = []
-        off_ans = next((a for a in (off_answers or []) if getattr(a, "name", None) == "risk"), None)
-        off = normalized_score(off_ans.score, self.levels) if off_ans is not None else None
+        off = await self._offline_score(q, offline_text)
         ms = (time.perf_counter() - t0) * 1000
         if off is None:
             return None, ms, (backend or "local") + " (offline check returned no usable risk score)"
         if answered and score is not None:
             return max(off, score), ms, backend
         return off, ms, backend or "local"
+
+    async def _offline_score(self, q: Any, text: str) -> float | None:
+        try:
+            answers = await self.offline.decide([q], text)
+        except Exception:
+            answers = []
+        ans = next((a for a in (answers or []) if getattr(a, "name", None) == "risk"), None)
+        return normalized_score(ans.score, self.levels) if ans is not None else None
+
+    @staticmethod
+    def _clear(cmd: Command, el: dict | None) -> bool:
+        """Whether the words alone say what this does: a click on a control with a name, or one
+        line into a field whose name is an ordinary one. Anything else (a click on something
+        nameless, keys, text into whatever has focus) is for the online checker too."""
+        if not element_name(el):
+            return False
+        if cmd.verb in ("click", "double", "el_press"):
+            return True
+        return (cmd.verb == "el_type" and _plain_line(cmd.text or "")
+                and all(fast_name_ok(n) for n in element_names(el)))
 
     # -- floor (1.7)
 

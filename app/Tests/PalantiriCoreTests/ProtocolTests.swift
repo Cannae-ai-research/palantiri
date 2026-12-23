@@ -51,6 +51,19 @@ func runProtocolTests() {
         guard case .unknown = try ev(#"{"type":"say","data":{}}"#) else { return check(false, "bad payload should be unknown") }
         guard case .axQuery(let q) = try ev(#"{"type":"ax.query","data":{"query_id":"ax_1","app":null}}"#) else { return check(false) }
         equal(q.queryId, "ax_1")
+        equal(q.typed, nil)
+    }
+
+    test("typed text is read back from the field") {
+        func ev(_ json: String) throws -> BrainEvent { BrainEvent(try Envelope.decode(json)) }
+        guard case .axQuery(let q) = try ev(#"{"type":"ax.query","data":{"query_id":"ax_2","app":null,"typed":["Milk"]}}"#) else { return check(false) }
+        equal(q.typed, ["Milk"])
+        equal(TypedCheck(typed: ["Milk", "Bread"], value: "\n\n").holds, [false, false])
+        equal(TypedCheck(typed: ["milk", "Bread"], value: "Milk\nEggs").holds, [true, false])
+        equal(TypedCheck(typed: ["it's \"ok\" - yes"], value: "It\u{2019}s \u{201C}ok\u{201D} \u{2014} yes").holds, [true])
+        equal(TypedCheck(typed: ["!?"], value: "").holds, [false])
+        let sent = ClientEvent.axResult(queryId: "ax_2", app: nil, elements: [], frame: nil, typed: TypedCheck(typed: ["a"], value: "b")).data
+        equal(sent["typed"], .object(["holds": .array([.bool(false)]), "text": .string("b")]))
     }
 
     test("session.create payload") {

@@ -119,6 +119,13 @@ public struct AXNode {
         AXUIElementPerformAction(element, action as CFString) == .success
     }
 
+    /// Presses it. True also when the app took the press but did not answer in time (a press
+    /// that opens a dialog often does that): clicking on top of it could undo it.
+    public func press() -> Bool {
+        let err = AXUIElementPerformAction(element, kAXPressAction as CFString)
+        return err == .success || err == .cannotComplete
+    }
+
     @discardableResult
     public func set(_ attr: String, _ value: CFTypeRef) -> Bool {
         AXUIElementSetAttributeValue(element, attr as CFString, value) == .success

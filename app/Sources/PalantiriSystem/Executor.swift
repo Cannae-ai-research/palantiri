@@ -233,52 +233,36 @@ public final class InputExecutor: CommandExecutor, @unchecked Sendable {
         }
         if case let .type(text) = cmd { return typeText(id, text, pid: pid, app: app, events: events) }
         if case let .click(_, _, button, count) = cmd, button == .left, count == 1, let point {
-            return checkedClick(id, events, point: point, app: app)
+            return checkedClick(id, events, point: point, pid: pid, app: app)
         }
         return realInput(id, events, point: point)
     }
 
-    /// A click, then a split-second check that it did something: the area around
-    /// the target (or the focused element) must change. If nothing did, look a
-    /// little longer (slow pages), then click once more at the centre of the
-    /// element under the target; if that changes nothing either, say so.
-    private func checkedClick(_ id: String, _ events: [OSEvent], point: CGPoint, app: AXNode) -> CommandResult {
+    /// One click, then a check that it did something: the window it landed in (or the
+    /// focused element) must change. It never clicks again by itself: a second click undoes
+    /// a switch or a checkbox. If nothing changed it says so, and the model decides.
+    private func checkedClick(_ id: String, _ events: [OSEvent], point: CGPoint, pid: pid_t, app: AXNode) -> CommandResult {
         let check = ClickCheck.shared
         func focusKey() -> String {
             guard let f = app.focused else { return "" }
             return "\(f.role)|\(f.string(kAXTitleAttribute) ?? "")|\(f.frame.map { "\($0)" } ?? "")"
         }
+        let window = WindowList.appWindows(pid).first { $0.bounds.contains(point) }?.bounds
         let started = Date()
-        guard let before = check.look(at: point, focus: focusKey()) else {
+        guard let before = check.look(at: point, in: window, focus: focusKey()) else {
             return realInput(id, events, point: point)        // cannot look: click as before
         }
         let first = realInput(id, events, point: point)
         guard first.ok else { return first }
-        for wait in [0.09, 0.22] {
+        for wait in [0.09, 0.22, 0.3] {
             usleep(useconds_t(wait * 1_000_000))
-            if let after = check.look(at: point, focus: focusKey()), ClickCheck.changed(before, after) {
+            if let after = check.look(at: point, in: window, focus: focusKey()), ClickCheck.changed(before, after) {
                 localNote?("click checked: changed after \(Int(Date().timeIntervalSince(started) * 1000)) ms")
                 return ok(id, "hid-click-checked")
             }
         }
-        // Nothing changed: aim at the centre of whatever is under the point, and once more.
-        var target = point
-        if let node = app.elementOrDeepest(at: point), let r = node.frame, r.width < 600, r.height < 300 {
-            target = CGPoint(x: r.midX, y: r.midY)
-        }
-        var held = HeldState()
-        let retry = (try? EventPlanner.plan(.click(x: 0, y: 0, button: .left, count: 1), held: &held,
-                                            map: { _, _ in (Double(target.x), Double(target.y)) })) ?? events
-        let second = realInput(id, retry, point: target)
-        guard second.ok else { return second }
-        usleep(220_000)
-        if let after = check.look(at: point, focus: focusKey()), ClickCheck.changed(before, after) {
-            localNote?("click checked: changed on the second try after \(Int(Date().timeIntervalSince(started) * 1000)) ms")
-            return ok(id, "hid-click-retried")
-        }
-        localNote?("click checked: nothing changed after two tries")
-        return fail(id, "no_effect: nothing on screen changed after the click (tried twice, the second time at the centre of the element there)",
-                    via: "hid-click")
+        localNote?("click checked: nothing changed")
+        return fail(id, "no_effect: clicked once, but nothing in the window changed", via: "hid-click")
     }
 
     // MARK: background (out of sight)
@@ -357,7 +341,7 @@ public final class InputExecutor: CommandExecutor, @unchecked Sendable {
                 return nil
             }
             if node.actions.contains(kAXPressAction), AXNode.pressRoles.contains(role) || role == "AXGroup"
-                || role == "AXImage" || role == "AXCell" || role == "AXStaticText", node.perform(kAXPressAction) {
+                || role == "AXImage" || role == "AXCell" || role == "AXStaticText", node.press() {
                 return ok(id, "ax-press")
             }
             guard let parent = node.parent, !AXNode.containerRoles.contains(parent.role) || parent.actions.contains(kAXPressAction)
@@ -579,7 +563,7 @@ public final class InputExecutor: CommandExecutor, @unchecked Sendable {
         guard let n = cmd.element, let elements,
               let tableID = wire.element?.table ?? table?.table,
               wire.element == nil || wire.element?.n == n,
-              let snap = elements.resolve(table: tableID, n: n) else {
+              var snap = elements.resolve(table: tableID, n: n) else {
             return fail(id, "stale_target: element table entry not found")
         }
         if let t = _targetPID {
@@ -587,7 +571,13 @@ public final class InputExecutor: CommandExecutor, @unchecked Sendable {
             guard snap.pid == t else { return fail(id, "off_target_element") }
         }
         guard NSRunningApplication(processIdentifier: snap.pid) != nil else { return fail(id, "no_target_app") }
-        if let reason = snap.staleReason(now: ElementSnapshot(snap.node)) { return fail(id, "stale_target: \(reason)") }
+        // The very element the model was shown: gone or renamed is refused, only moved is
+        // followed to where it is now.
+        let now = ElementSnapshot(snap.node)
+        if let reason = snap.staleReason(now: now) {
+            guard let now, now.sameElement(as: snap) else { return fail(id, "stale_target: \(reason)") }
+            snap = now
+        }
         if cmd.isShow { return ok(id, "overlay") }
         let isFocus: Bool = { if case .elementFocus = cmd { return true }; return false }()
         if !isFocus && !snap.enabled { return fail(id, "element_disabled") }
@@ -609,7 +599,7 @@ public final class InputExecutor: CommandExecutor, @unchecked Sendable {
                 lastFocused = node
                 return ok(id, "ax-focus")
             }
-            if node.actions.contains(kAXPressAction), node.perform(kAXPressAction) { return ok(id, "ax-press") }
+            if node.actions.contains(kAXPressAction), node.press() { return ok(id, "ax-press") }
             return clickCentre(id, snap, mode: mode, frame: frame, axOnly: axOnly)
         case .elementFocus:
             if node.set(kAXFocusedAttribute, kCFBooleanTrue) {

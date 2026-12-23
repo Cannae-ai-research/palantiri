@@ -106,6 +106,9 @@ class Sink(Protocol):
                       bypass: bool = False) -> ExecResult: ...
 
 
+_UNSET = object()
+
+
 class BrainEvents:
     """Callbacks for wire side effects and client state. Every method is optional."""
 
@@ -247,6 +250,8 @@ class Brain:
         self.sink = sink
         self.ring = ring
         self.tables = tables
+        #: Live: the element list the model saw, which its #N refer to (unset: the newest).
+        self.shown_table: Any = _UNSET
         self.tasks = tasks
         self.decider = decider
         self.config = config
@@ -1580,7 +1585,7 @@ class Brain:
             raise ValueError("invalid command batch")
         from palantiri.grammar import parse_line
 
-        table = self._table_for(frame)
+        table = self._table_for(frame) if self.shown_table is _UNSET else self.shown_table
         out = []
         for line in lines:
             if "\n" in line or "\r" in line:

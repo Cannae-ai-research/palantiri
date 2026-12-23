@@ -121,6 +121,8 @@ public final class ClientSession {
 
     /// Event sink (main thread).
     public var onEvent: ((Event) -> Void)?
+    /// Seconds until the drawn cursor reaches the target of the last `.fly` (0 when none is shown).
+    public var cursorLandsIn: (() -> Double)?
     /// Shows a confirmation; call the reply closure once with the answer. Unset = deny (or `autoConfirm`).
     public var onConfirm: ((ConfirmPrompt, @escaping (Bool) -> Void) -> Void)?
     /// Speaks `say` lines when set.
@@ -702,8 +704,11 @@ public final class ClientSession {
             emit(.fly(x: g.x, y: g.y))
         }
 
+        // Act as the drawn cursor lands, not before (half a second at most).
+        let landing = config.flyToTargets && parsed.isMutating ? min(cursorLandsIn?() ?? 0, 0.5) : 0
         let executor = self.executor
         Task { [weak self] in
+            if landing > 0.005 { try? await Task.sleep(nanoseconds: UInt64(landing * 1_000_000_000)) }
             guard let self, self.generation == gen else { return }
             let result = await executor.execute(cmd, mode: mode, frame: frame, table: table)
             guard self.generation == gen else { return }
@@ -884,7 +889,7 @@ public final class ClientSession {
                 if t.unchanged != true {
                     self.tables[t.table] = t
                     self.tableOrder.append(t.table)
-                    if self.tableOrder.count > 8 { self.tables.removeValue(forKey: self.tableOrder.removeFirst()) }
+                    if self.tableOrder.count > 64 { self.tables.removeValue(forKey: self.tableOrder.removeFirst()) }
                 } else if var known = self.tables[t.table] {
                     known.frameSeq = t.frameSeq
                     self.tables[t.table] = known
@@ -900,6 +905,13 @@ public final class ClientSession {
         let pid = config.targetPID
         let app = pid.flatMap { NSRunningApplication(processIdentifier: $0)?.localizedName }
             ?? NSWorkspace.shared.frontmostApplication?.localizedName
+        if let typed = q.typed {
+            Task { [weak self, elements] in
+                let check = await elements?.check(typed: typed, targetPID: pid)
+                self?.send(.axResult(queryId: q.queryId, app: app, elements: [], frame: nil, typed: check))
+            }
+            return
+        }
         guard let elements, let frame else {
             send(.axResult(queryId: q.queryId, app: app, elements: [], frame: latestFrame.map { [$0.width, $0.height] }))
             return

@@ -48,18 +48,15 @@ def test_clicks_snap_to_the_element_they_hit_or_nearly_hit():
         {"n": 3, "role": "AXGroup", "x": 0, "y": 0, "w": 1931, "h": 2048},
         {"n": 4, "role": "AXButton", "x": 10, "y": 10, "w": 40, "h": 30, "enabled": False}])
     assert snap_click(1356, 1357, t) == (1360, 1355)       # inside the small button: its centre
-    assert snap_click(1290, 1290, t) == (1400, 1360)       # just outside the link: pulled in
+    assert snap_click(1295, 1295, t) == (1400, 1360)       # almost on the link: pulled in
+    assert snap_click(1270, 1290, t) is None               # beside it: maybe something else was meant
     assert snap_click(600, 600, t) is None                 # empty page: left alone
     assert snap_click(20, 20, t) is None                   # disabled: never a target
 
 
-def test_a_missed_click_is_retried_at_the_nearest_real_target():
-    from palantiri.server.session import _NO_EFFECT, retry_target
+def test_a_click_on_a_slider_stays_where_it_is():
+    from palantiri.server.session import snap_click
 
-    t = types.SimpleNamespace(width=1931, height=2048, elements=[
-        {"n": 1, "role": "AXLink", "x": 1300, "y": 1300, "w": 200, "h": 120},
-        {"n": 2, "role": "AXButton", "x": 1600, "y": 1330, "w": 40, "h": 30}])
-    assert retry_target(1250, 1350, t) == (1400, 1360)     # beside the link: its centre
-    assert retry_target(100, 100, t) is None               # nothing nearby: no blind retry
-    assert _NO_EFFECT.match("click 10 20 (error: no_effect: nothing on screen changed)")
-    assert not _NO_EFFECT.match("click 10 20 (ok)")
+    t = types.SimpleNamespace(width=1280, height=832, elements=[
+        {"n": 1, "role": "AXSlider", "x": 100, "y": 700, "w": 900, "h": 10}])
+    assert snap_click(300, 704, t) is None

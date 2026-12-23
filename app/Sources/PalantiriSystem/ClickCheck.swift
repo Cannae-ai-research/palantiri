@@ -3,8 +3,8 @@ import CoreGraphics
 import Foundation
 import ScreenCaptureKit
 
-/// A split-second check that a click did something: a tiny, low-resolution
-/// look at the area around the target (Palantiri's own windows and the mouse
+/// A split-second check that a click did something: a low-resolution look at
+/// the window it lands in, or the area around the target (Palantiri's own windows and the mouse
 /// pointer left out) before and after the click. Never stored or sent anywhere.
 public final class ClickCheck: @unchecked Sendable {
     static let shared = ClickCheck()
@@ -12,6 +12,9 @@ public final class ClickCheck: @unchecked Sendable {
     /// Side of the square looked at around the click, in points, and its sample size.
     static let span: CGFloat = 260
     static let side = 48
+    /// Points per sample when a whole window is looked at, and its longest side in samples.
+    static let step: CGFloat = 2.5
+    static let longest: CGFloat = 640
 
     private let lock = NSLock()
     private var content: SCShareableContent?
@@ -22,12 +25,13 @@ public final class ClickCheck: @unchecked Sendable {
         var focus: String
     }
 
-    /// The area around `p` (global points, top-left origin); nil when it cannot look
+    /// The window `area` (or else the area around `p`; global points, top-left origin); nil when it cannot look
     /// (no Screen Recording permission, or it took too long).
-    func look(at p: CGPoint, focus: String, timeout: Double = 0.2) -> Look? {
+    func look(at p: CGPoint, in area: CGRect? = nil, focus: String, timeout: Double = 0.2) -> Look? {
         guard let (displays, own) = shareable(), let scDisplay = display(containing: p, in: displays) else { return nil }
         let b = CGDisplayBounds(scDisplay.displayID)
         var rect = CGRect(x: p.x - Self.span / 2 - b.minX, y: p.y - Self.span / 2 - b.minY, width: Self.span, height: Self.span)
+        if let area { rect = area.offsetBy(dx: -b.minX, dy: -b.minY) }
         rect = rect.intersection(CGRect(origin: .zero, size: b.size))
         guard rect.width >= 8, rect.height >= 8 else { return nil }
 
@@ -35,8 +39,13 @@ public final class ClickCheck: @unchecked Sendable {
             ?? SCContentFilter(display: scDisplay, excludingWindows: [])
         let config = SCStreamConfiguration()
         config.sourceRect = rect
-        config.width = Self.side
-        config.height = Self.side
+        var w = Self.side, h = Self.side
+        if area != nil {
+            let k = min(1 / Self.step, Self.longest / max(rect.width, rect.height))
+            w = max(8, Int(rect.width * k)); h = max(8, Int(rect.height * k))
+        }
+        config.width = w
+        config.height = h
         config.showsCursor = false
         config.pixelFormat = kCVPixelFormatType_32BGRA
 
@@ -47,7 +56,7 @@ public final class ClickCheck: @unchecked Sendable {
             done.signal()
         }
         guard done.wait(timeout: .now() + timeout) == .success, let image = box.image,
-              let luma = Self.luma(image) else { return nil }
+              let luma = Self.luma(image, w, h) else { return nil }
         return Look(luma: luma, focus: focus)
     }
 
@@ -78,7 +87,7 @@ public final class ClickCheck: @unchecked Sendable {
         guard a.luma.count == b.luma.count, !a.luma.isEmpty else { return true }
         var moved = 0
         for i in 0..<a.luma.count where abs(Int(a.luma[i]) - Int(b.luma[i])) > 18 { moved += 1 }
-        return moved * 200 >= a.luma.count            // half a percent of the area
+        return moved >= 12                            // half a percent of the small area, a tick mark in a window
     }
 
     private final class ImageBox: @unchecked Sendable { var image: CGImage? }
@@ -106,14 +115,13 @@ public final class ClickCheck: @unchecked Sendable {
         displays.first { CGDisplayBounds($0.displayID).contains(p) }
     }
 
-    private static func luma(_ image: CGImage) -> [UInt8]? {
-        let n = side
-        var px = [UInt8](repeating: 0, count: n * n)
-        guard let ctx = CGContext(data: &px, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n,
+    private static func luma(_ image: CGImage, _ w: Int, _ h: Int) -> [UInt8]? {
+        var px = [UInt8](repeating: 0, count: w * h)
+        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
                                   space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
         else { return nil }
         ctx.interpolationQuality = .low
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: n, height: n))
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         return px
     }
 }
