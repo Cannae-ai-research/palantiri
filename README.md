@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Soon-for_Linux-6E7681?style=for-the-badge" alt="Soon for Linux">
 </p>
 
-<h3 align="center">An open source, model agnostic alternative to OpenAI Skydive, by Cannae ai</h3>
+<h3 align="center">An open source, model agnostic alternative to OpenAI Skydive, by Cannae ai. Don't hesitate to contribute!</h3>
 
 <p align="center">
   <img src=".github/palantiri-live.gif" width="600" alt="Palantiri in Live: you ask out loud for a release page, and it searches, opens the page and scrolls through it">
