@@ -9,6 +9,8 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2E6BF0?style=for-the-badge" alt="License: MIT"></a>
   <a href="#get-started"><img src="https://img.shields.io/badge/macOS-14%2B-000000?style=for-the-badge&logo=apple&logoColor=white" alt="macOS 14 or later"></a>
   <a href="https://github.com/Cannae-ai-research/palantiri/releases/latest"><img src="https://img.shields.io/badge/Download-for_Mac-2E9C6A?style=for-the-badge" alt="Download for Mac"></a>
+  <img src="https://img.shields.io/badge/Soon-for_Windows-6E7681?style=for-the-badge" alt="Soon for Windows">
+  <img src="https://img.shields.io/badge/Soon-for_Linux-6E7681?style=for-the-badge" alt="Soon for Linux">
 </p>
 
 <h3 align="center">An open source, model agnostic alternative to OpenAI Skydive, by Cannae ai</h3>
