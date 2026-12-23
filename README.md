@@ -14,7 +14,7 @@
 <h3 align="center">An open source, model agnostic alternative to OpenAI Skydive, by Cannae ai</h3>
 
 <p align="center">
-  <img src=".github/palantiri.png" width="760" alt="Palantiri in Live: the main window with its glass orb, and the Live bar at the top of the screen answering out loud">
+  <img src=".github/palantiri-live.gif" width="600" alt="Palantiri in Live: you ask out loud for a release page, and it searches, opens the page and scrolls through it">
 </p>
 
 <p align="center">
