@@ -18,11 +18,11 @@
 </p>
 
 <p align="center">
-  <sub>Apple silicon (M1 or newer), macOS 14 or later. Signed and notarized by Apple.</sub>
+  <sub>Apple silicon, macOS 14 or later. Signed and notarized by Apple.</sub>
 </p>
 
 Say or type what you want done. Palantiri looks at your screen, plans the steps with
-the AI model you choose, and clicks and types for you.
+the AI model you choose, and clicks and types for you. All live.
 
 ## What it does
 
