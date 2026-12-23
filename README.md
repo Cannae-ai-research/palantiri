@@ -24,7 +24,7 @@
 </p>
 
 Say or type what you want done. Palantiri looks at your screen, plans the steps with
-the AI model you choose, and clicks and types for you. All live.0 Telemetry
+the AI model you choose, and clicks and types for you. All live. 0 Telemetry
 
 ## What it does
 
