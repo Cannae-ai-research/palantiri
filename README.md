@@ -87,7 +87,7 @@ transcriber if you've connected one.
 - **Your keys stay on your Mac,** in a file only your account can read. Each one is
   sent only to its own provider.
 
-AI models make mistakes. Try Dry run first, and keep an eye on it when it matters.
+AI models make mistakes, Keep an eye on it when it matters.
 
 ## Get started
 
