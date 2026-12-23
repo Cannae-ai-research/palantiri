@@ -69,7 +69,7 @@ local WebSocket:
    nothing is reported back, and in Live, typed text is read back from the field. Then the loop
    starts again, until the task is done.
 
-## Staying in control
+## Privacy & Staying in control
 
 - **It asks first.** By default, Palantiri checks with you before risky steps such as
   sending, deleting, paying or typing a password.
