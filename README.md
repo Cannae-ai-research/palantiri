@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <sub>Apple silicon, macOS 14 or later. Signed and notarized by Apple.</sub>
+  <sub>Windows and linux versions coming in the next days, For now apple silicon, macOS 14 or later. Signed and notarized by Apple.</sub>
 </p>
 
 Say or type what you want done. Palantiri looks at your screen, plans the steps with
