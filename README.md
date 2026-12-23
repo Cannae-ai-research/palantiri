@@ -44,12 +44,30 @@ the AI model you choose, and clicks and types for you.
   <img src=".github/how-it-works.png" width="900" alt="How Palantiri works: you ask, it looks at your screen and plans, it checks with you before risky steps, then it does the work">
 </p>
 
-1. **You ask.** Say what you want, or type it.
-2. **It looks and plans.** Palantiri sends your request and what's on your screen to the
-   AI model you chose, which works out the next steps.
-3. **It checks with you.** If a step is risky, like sending or paying, it asks you first.
-4. **It does the work.** It clicks and types for you, then looks at the screen again to
-   see what changed, and keeps going until the task is done.
+Palantiri is two programs on your Mac: a Swift app that sees the screen and controls the
+mouse and keyboard, and a Python "brain" that talks to the model. They run in a loop over a
+local WebSocket:
+
+1. **See.** The app captures the screen with ScreenCaptureKit and sends a new frame when
+   something changes. With it goes a numbered list of the buttons, links and fields on screen,
+   read from the macOS Accessibility API, so the model can pick an exact element
+   instead of guessing where to click.
+2. **Plan.** The model answers in short commands, one per line. In Live, a single
+   realtime model hears you, sees the screen and issues them while you talk.
+
+   ```
+   open "Notes"
+   press #12
+   type "Milk"
+   ```
+
+3. **Check.** Every command goes through a safety gate before it runs. Fixed rules and a risk
+   check decide whether to allow it, ask you or block it.
+4. **Act.** The app carries out the command as real mouse and keyboard events, or through the
+   Accessibility API. Background mode aims it at the app itself, so your pointer stays put.
+5. **Verify.** The model gets a fresh frame and the result of each step. A click that changed
+   nothing is reported back, and in Live, typed text is read back from the field. Then the loop
+   starts again, until the task is done.
 
 ## Staying in control
 
