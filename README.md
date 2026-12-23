@@ -38,6 +38,19 @@ the AI model you choose, and clicks and types for you.
   Vercel AI Gateway, Azure OpenAI, Microsoft Foundry and AWS Bedrock, or the
   Claude Code, Codex or Pi you already use.
 
+## How it works
+
+<p align="center">
+  <img src=".github/how-it-works.png" width="900" alt="How Palantiri works: you ask, it looks at your screen and plans, it checks with you before risky steps, then it does the work">
+</p>
+
+1. **You ask.** Say what you want, or type it.
+2. **It looks and plans.** Palantiri sends your request and what's on your screen to the
+   AI model you chose, which works out the next steps.
+3. **It checks with you.** If a step is risky, like sending or paying, it asks you first.
+4. **It does the work.** It clicks and types for you, then looks at the screen again to
+   see what changed, and keeps going until the task is done.
+
 ## Staying in control
 
 - **It asks first.** By default, Palantiri checks with you before risky steps such as
